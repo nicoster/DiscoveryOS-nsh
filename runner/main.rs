@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use nsh_app_discoveryos::update;
 use nsh_platform_macos::objc2::{sel, MainThreadMarker, MainThreadOnly};
-use nsh_platform_macos::objc2_app_kit::{NSMenu, NSMenuItem};
+use nsh_platform_macos::objc2_app_kit::{NSEventModifierFlags, NSMenu, NSMenuItem};
 use nsh_platform_macos::objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSWindow, NSWindowStyleMask,
 };
@@ -100,7 +100,6 @@ fn main() -> ExitCode {
     view.load(App::Js(bundle));
     window.makeKeyAndOrderFront(None);
     app.activate();
-
     install_menu(mtm, &app);
 
     VIEW.with(|slot| *slot.borrow_mut() = Some(view));
@@ -135,24 +134,54 @@ fn asset_base(package: Option<std::path::PathBuf>, shipped: &std::path::Path) ->
     }
 }
 
-/// The menu bar: the app menu with Quit (this runner replaces the stock menu). About is the app's own
-/// dialog, opened from the TSX menu.
+/// The menu bar: the app menu with Quit, and a standard Edit menu. Its items send the standard
+/// actions down the responder chain, so Command+X/C/V/A/Z reach the focused text input. The app's
+/// own menus (JS `installMenu`) are not shown by this runner.
 fn install_menu(mtm: MainThreadMarker, app: &NSApplication) {
     let bar = NSMenu::new(mtm);
+
     let app_item = NSMenuItem::new(mtm);
-    let menu = NSMenu::new(mtm);
-    let quit = unsafe {
+    let app_menu = NSMenu::new(mtm);
+    let quit = item(mtm, "退出 DiscoveryOS", sel!(terminate:), "q", NSEventModifierFlags::Command);
+    app_menu.addItem(&quit);
+    app_item.setSubmenu(Some(&app_menu));
+    bar.addItem(&app_item);
+
+    let edit_item = NSMenuItem::new(mtm);
+    let edit = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str("编辑"));
+    let command = NSEventModifierFlags::Command;
+    edit.addItem(&item(mtm, "撤销", sel!(undo:), "z", command));
+    edit.addItem(&item(mtm, "重做", sel!(redo:), "Z", command | NSEventModifierFlags::Shift));
+    edit.addItem(&NSMenuItem::separatorItem(mtm));
+    edit.addItem(&item(mtm, "剪切", sel!(cut:), "x", command));
+    edit.addItem(&item(mtm, "拷贝", sel!(copy:), "c", command));
+    edit.addItem(&item(mtm, "粘贴", sel!(paste:), "v", command));
+    edit.addItem(&NSMenuItem::separatorItem(mtm));
+    edit.addItem(&item(mtm, "全选", sel!(selectAll:), "a", command));
+    edit_item.setSubmenu(Some(&edit));
+    bar.addItem(&edit_item);
+
+    app.setMainMenu(Some(&bar));
+}
+
+/// A menu item for `action` with `key` as its key equivalent under `mask`, sent to the first responder.
+fn item(
+    mtm: MainThreadMarker,
+    title: &str,
+    action: nsh_platform_macos::objc2::runtime::Sel,
+    key: &str,
+    mask: NSEventModifierFlags,
+) -> nsh_platform_macos::objc2::rc::Retained<NSMenuItem> {
+    let item = unsafe {
         NSMenuItem::initWithTitle_action_keyEquivalent(
             NSMenuItem::alloc(mtm),
-            &NSString::from_str("Quit DiscoveryOS"),
-            Some(sel!(terminate:)),
-            &NSString::from_str("q"),
+            &NSString::from_str(title),
+            Some(action),
+            &NSString::from_str(key),
         )
     };
-    menu.addItem(&quit);
-    app_item.setSubmenu(Some(&menu));
-    bar.addItem(&app_item);
-    app.setMainMenu(Some(&bar));
+    item.setKeyEquivalentModifierMask(mask);
+    item
 }
 
 /// Runs on the main thread: verifies the package again, builds its bundle, and swaps the view.
