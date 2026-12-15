@@ -63,6 +63,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install TSX dependencies
+        run: npm ci --ignore-scripts
+
       - name: Stamp the build into nsh.json
         run: |
           python3 -c 'import os, pathlib, re; p = pathlib.Path("nsh.json"); s = p.read_text(encoding="utf-8"); p.write_text(re.sub(r"\"build\":\s*\d+", "\"build\": " + os.environ["BUILD"], s, count=1), encoding="utf-8")'
@@ -148,6 +157,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install TSX dependencies
+        run: npm ci --ignore-scripts
+
       - name: Stamp the build into nsh.json
         shell: pwsh
         run: |
@@ -213,6 +231,15 @@ jobs:
       BUILD: ${{ needs.meta.outputs.build }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install TSX dependencies
+        run: npm ci --ignore-scripts
 
       - name: Stamp the build into nsh.json
         run: |
