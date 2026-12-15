@@ -27,6 +27,7 @@ import { groupHistory } from "./historyGroups";
 import { channelsCollapsed, channelsRailed, FULL_WIDTH, RAIL_BELOW, RAIL_WIDTH, toggleChannelsCollapsed } from "./channelRail";
 import { titleBar } from "nsh/desktop";
 import { animateSearchChange, SearchControl, TitleBar, titleBarShown, type SearchProps } from "./TitleBar";
+import { cachedQuery, queryKeys } from "../query";
 
 // The name whose avatar a row shows: a channel's thread author. Favorites rows
 // carry no author, so they show the last replier's avatar instead.
@@ -331,10 +332,10 @@ export function Forum(props: { footer?: (compact: boolean) => JSX.Element; user:
 
   // Loads page `n` of a list (a channel's threads or the favorites) and merges it in;
   // page 1 replaces the list and is cached under `key`.
-  function fetchList(load: (n: number) => Promise<Post[]>, n: number, key: string) {
+  function fetchList(load: (n: number) => Promise<Post[]>, n: number, key: string, force = false) {
     const request = n === 1 ? ++listRequest : listRequest;
     if (n === 1) refreshing.set(true);
-    load(n)
+    cachedQuery(queryKeys.list(props.user() ?? "anonymous", key, n), () => load(n), force ? 0 : undefined)
       .then((list) => {
         if (request !== listRequest) return;
         moreFailures = 0;
@@ -412,7 +413,7 @@ export function Forum(props: { footer?: (compact: boolean) => JSX.Element; user:
 
   // Opens a list: from the cache at once when it is there, placeholder rows otherwise;
   // either way its first page is fetched and replaces what is shown.
-  function openList(key: string, load: (n: number) => Promise<Post[]>) {
+  function openList(key: string, load: (n: number) => Promise<Post[]>, force = false) {
     clearDetour();
     const cached = listCache.get(key);
     posts.set(cached ? cached.items : []);
@@ -421,10 +422,10 @@ export function Forum(props: { footer?: (compact: boolean) => JSX.Element; user:
     moreFailures = 0;
     moreError.set(null);
     listLoading.set(!cached);
-    fetchList(load, 1, key);
+    fetchList(load, 1, key, force);
   }
 
-  function showFavorites() {
+  function showFavorites(force = false) {
     composing.set(false);
     collapseMore();
     searchTerm.set(null);
@@ -437,11 +438,11 @@ export function Forum(props: { footer?: (compact: boolean) => JSX.Element; user:
     history.set(false);
     channel.set(null);
     thread.set(null);
-    openList(FAVORITES_KEY, (p) => loadBookmarks(p));
+    openList(FAVORITES_KEY, (p) => loadBookmarks(p), force);
     savePlace();
   }
 
-  function showMine() {
+  function showMine(force = false) {
     composing.set(false);
     collapseMore();
     searchTerm.set(null);
@@ -453,11 +454,11 @@ export function Forum(props: { footer?: (compact: boolean) => JSX.Element; user:
     history.set(false);
     channel.set(null);
     thread.set(null);
-    openList(MY_THREADS_KEY, (p) => loadMyThreads(p));
+    openList(MY_THREADS_KEY, (p) => loadMyThreads(p), force);
     savePlace();
   }
 
-  function showReplies() {
+  function showReplies(force = false) {
     composing.set(false);
     collapseMore();
     searchTerm.set(null);
@@ -469,11 +470,11 @@ export function Forum(props: { footer?: (compact: boolean) => JSX.Element; user:
     mine.set(false);
     channel.set(null);
     thread.set(null);
-    openList(MY_REPLIES_KEY, (p) => loadMyReplies(p));
+    openList(MY_REPLIES_KEY, (p) => loadMyReplies(p), force);
     savePlace();
   }
 
-  function showMessages() {
+  function showMessages(force = false) {
     composing.set(false);
     collapseMore();
     searchTerm.set(null);
@@ -486,7 +487,7 @@ export function Forum(props: { footer?: (compact: boolean) => JSX.Element; user:
     channel.set(null);
     thread.set(null);
     peer.set(null);
-    openList(MESSAGES_KEY, (p) => loadPmUsers(p));
+    openList(MESSAGES_KEY, (p) => loadPmUsers(p), force);
     savePlace();
   }
 
@@ -526,7 +527,7 @@ export function Forum(props: { footer?: (compact: boolean) => JSX.Element; user:
     refreshing.set(false);
   }
 
-  function openChannel(c: Channel) {
+  function openChannel(c: Channel, force = false) {
     composing.set(false);
     collapseMore();
     searchTerm.set(null);
@@ -540,7 +541,7 @@ export function Forum(props: { footer?: (compact: boolean) => JSX.Element; user:
     // A channel from More stays in the list while it is open; any other pick sends it back.
     pinned.set(c.newPosts === 0 ? c.id : null);
     thread.set(null);
-    openList(forumKey(c.id), (p) => loadPosts(c.id, p));
+    openList(forumKey(c.id), (p) => loadPosts(c.id, p), force);
     savePlace();
   }
 
@@ -577,14 +578,14 @@ export function Forum(props: { footer?: (compact: boolean) => JSX.Element; user:
 
   // Shows the threads whose titles contain `term`, in the threads column. The channel or
   // favorites open before it stays selected in the column, and closing search returns to it.
-  function openSearch(term: string) {
+  function openSearch(term: string, force = false) {
     composing.set(false);
     const t = term.trim();
     if (!t) return;
     searchTerm.set(t);
     searchOpen.set(true);
     searchDraft.set(t);
-    openList(searchKey(t), () => searchThreads(t));
+    openList(searchKey(t), () => searchThreads(t), force);
   }
 
   // Closes the search field. With results showing, the channel or favorites they replaced
@@ -726,11 +727,11 @@ export function Forum(props: { footer?: (compact: boolean) => JSX.Element; user:
 
   // `quiet` drops a failure silently: after sign-out, the channel list may refuse
   // the signed-out view, and that is expected rather than an error to show.
-  function reloadChannels(quiet = false) {
+  function reloadChannels(quiet = false, force = false) {
     if (channelsLoading()) return;
     channelsLoading.set(true);
     const request = ++channelsRequest;
-    loadChannels()
+    cachedQuery(queryKeys.channels(props.user() ?? "anonymous"), loadChannels, force ? 0 : undefined)
       .then((list) => {
         if (request !== channelsRequest) return;
         channels.set(list);
@@ -752,13 +753,13 @@ export function Forum(props: { footer?: (compact: boolean) => JSX.Element; user:
 
   // Refresh the open list: favorites or the channel's threads, from page 1.
   function refreshThreads() {
-    if (searchTerm() !== null) openSearch(searchTerm()!);
-    else if (favorites()) showFavorites();
-    else if (mine()) showMine();
-    else if (replies()) showReplies();
-    else if (messages()) showMessages();
+    if (searchTerm() !== null) openSearch(searchTerm()!, true);
+    else if (favorites()) showFavorites(true);
+    else if (mine()) showMine(true);
+    else if (replies()) showReplies(true);
+    else if (messages()) showMessages(true);
     else if (history()) snapshotHistory();
-    else if (channel()) openChannel(channel()!);
+    else if (channel()) openChannel(channel()!, true);
   }
 
   // Load the channel list on launch, and again on every sign-in or sign-out. Signing
@@ -885,7 +886,7 @@ export function Forum(props: { footer?: (compact: boolean) => JSX.Element; user:
           <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
             {railed() ? null : (
               <View
-                onPress={channelsLoading() ? undefined : () => reloadChannels()}
+                onPress={channelsLoading() ? undefined : () => reloadChannels(false, true)}
                 accessibilityLabel="刷新版块"
                 tooltip={hint("刷新版块")}
                 style={{ padding: 4, borderRadius: 6 }}
@@ -933,7 +934,7 @@ export function Forum(props: { footer?: (compact: boolean) => JSX.Element; user:
             <>
               <View style={{ height: 1, marginVertical: 4, backgroundColor: palette().border }} />
               <View
-                onPress={showFavorites}
+                onPress={() => showFavorites()}
                 accessibilityLabel="收藏"
                 style={{
                   padding: 8,
@@ -951,7 +952,7 @@ export function Forum(props: { footer?: (compact: boolean) => JSX.Element; user:
                 )}
               </View>
               <View
-                onPress={showMine}
+                onPress={() => showMine()}
                 accessibilityLabel="我的帖子"
                 style={{
                   padding: 8,
@@ -969,7 +970,7 @@ export function Forum(props: { footer?: (compact: boolean) => JSX.Element; user:
                 )}
               </View>
               <View
-                onPress={showReplies}
+                onPress={() => showReplies()}
                 accessibilityLabel="我的回复"
                 style={{
                   padding: 8,
@@ -987,7 +988,7 @@ export function Forum(props: { footer?: (compact: boolean) => JSX.Element; user:
                 )}
               </View>
               <View
-                onPress={showMessages}
+                onPress={() => showMessages()}
                 accessibilityLabel="消息"
                 style={{
                   padding: 8,

@@ -51,6 +51,7 @@ cannot reach on its own: GB18030 conversion (the forum's character set) and the 
   `Keychain` to TSX as `discoveryos/native`.
 - **Interface** (`App.tsx`, `src/ui/`): sign-in, the forum view, threads, conversations, reply box, favorites,
   appearance and the title bar.
+- **Server-state cache** (`src/query.ts`): [`tanstack-query-nsh@0.1.1`](https://github.com/AkaraChen/tanstack-query-nsh) (MIT) handles in-flight request deduplication and short-lived caching. Forum reads are keyed by account; ordinary results stay fresh for 20 seconds, and reply pages keep their existing two-minute window. Explicit refresh actions bypass fresh cached results.
 
 ## Build and run
 

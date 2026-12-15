@@ -1,0 +1,8 @@
+{
+  "name": "discoveryos-nsh",
+  "private": true,
+  "version": "1.0.5",
+  "dependencies": {
+    "tanstack-query-nsh": "0.1.1"
+  }
+}

@@ -2,6 +2,7 @@
 import { currentFormHash, currentUser, findFloor, isLoginRequired, request } from "./client";
 import { parseBookmarks, parseChannels, parseMyReplies, parseMyThreads, parsePmConversation, parsePmUsers, parsePosts, parseProfile, parseReplies, parseSearchResults, parseThreadPageInfo, parseUser, type Author, type Channel, type PmMessage, type Post, type Profile, type Reply } from "./parse";
 import { formEncodeGb, htmlEntities } from "./encoding";
+import { cachedQuery, queryClient } from "../query";
 
 export async function loadChannels(): Promise<Channel[]> {
   return parseChannels(await request("GET", "index.php"));
@@ -40,24 +41,17 @@ export async function searchThreads(keyword: string): Promise<Post[]> {
 
 type ReplyPage = { title?: string; fid?: string; replies: Reply[] };
 
-// A thread page is reused for this long, so opening the same thread again does not ask the forum again.
+// Preserve the existing two-minute reply freshness window in TanStack Query.
 const REPLY_PAGE_TTL_MS = 2 * 60 * 1000;
-const replyPageCache = new Map<string, { page: ReplyPage; at: number }>();
-// Requests under way, by page: a second open while one is loading shares its answer.
-const replyPageInFlight = new Map<string, Promise<ReplyPage>>();
-// Bumped on every clear, so a request started before it does not store its page after it.
-let replyPageGeneration = 0;
-// Bumped per thread by `clearThreadReplyPages`, so a page of that thread asked before the
-// change is not stored after it.
-const threadGenerations = new Map<string, number>();
+const replyPageKey = (tid: string, page: number) => ["forum", currentUser() ?? "anonymous", "thread", tid, "replies", page] as const;
 
 /**
  * Forgets every cached thread page. Replies differ by account, so this runs on sign-in and sign-out.
  */
 export function clearReplyPageCache(): void {
-  replyPageGeneration++;
-  replyPageCache.clear();
-  replyPageInFlight.clear();
+  queryClient.removeQueries({
+    predicate: ({ queryKey }) => queryKey[0] === "forum" && queryKey[2] === "thread",
+  });
 }
 
 /** The cache keys (`tid:page`) of thread `tid` among `keys`: all of its pages. */
@@ -70,33 +64,15 @@ export function threadPageKeys(keys: Iterable<string>, tid: string): string[] {
  * edit or a delete changes any page of the thread, so all of them are asked again.
  */
 export function clearThreadReplyPages(tid: string): void {
-  threadGenerations.set(tid, (threadGenerations.get(tid) ?? 0) + 1);
-  for (const key of threadPageKeys(replyPageCache.keys(), tid)) replyPageCache.delete(key);
-  for (const key of threadPageKeys(replyPageInFlight.keys(), tid)) replyPageInFlight.delete(key);
+  queryClient.removeQueries({
+    predicate: ({ queryKey }) => queryKey[0] === "forum" && queryKey[2] === "thread" && queryKey[3] === tid,
+  });
 }
 
 /** A thread page's replies, with the thread's title and forum when the page names them. */
 export function loadReplyPage(tid: string, page = 1): Promise<ReplyPage> {
-  const key = `${tid}:${page}`;
-  const hit = replyPageCache.get(key);
-  if (hit && Date.now() - hit.at < REPLY_PAGE_TTL_MS) return Promise.resolve({ ...hit.page, replies: [...hit.page.replies] });
-  const pending = replyPageInFlight.get(key);
-  if (pending) return pending;
-  const generation = replyPageGeneration;
-  const threadGeneration = threadGenerations.get(tid) ?? 0;
-  const request = fetchReplyPage(tid, page)
-    .then((result) => {
-      // Failures are not stored (they throw above), so the next open asks again. A request
-      // whose in-flight entry was forgotten (a reply posted meanwhile) is not stored either.
-      const current = generation === replyPageGeneration && threadGeneration === (threadGenerations.get(tid) ?? 0);
-      if (current && replyPageInFlight.get(key) === request) replyPageCache.set(key, { page: result, at: Date.now() });
-      return { ...result, replies: [...result.replies] };
-    })
-    .finally(() => {
-      if (replyPageInFlight.get(key) === request) replyPageInFlight.delete(key);
-    });
-  replyPageInFlight.set(key, request);
-  return request;
+  return cachedQuery(replyPageKey(tid, page), () => fetchReplyPage(tid, page), REPLY_PAGE_TTL_MS)
+    .then((result) => ({ ...result, replies: [...result.replies] }));
 }
 
 async function fetchReplyPage(tid: string, page: number): Promise<ReplyPage> {

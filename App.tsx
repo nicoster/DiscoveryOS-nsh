@@ -1,5 +1,6 @@
 import { createAnimatedValue, Image, mount, Overlay, signal, Text, View, type JSX, type ViewRef } from "nsh";
 import { Input, Select } from "nsh/base";
+import { QueryClientProvider } from "tanstack-query-nsh";
 import { currentUser, login, logout, restoreSession } from "./src/discuz/client";
 import { loadProfile } from "./src/discuz/forum";
 import type { Profile } from "./src/discuz/parse";
@@ -19,6 +20,7 @@ import { CookieImportDialog, cookieImportOpen, setOnCookiesImported } from "./sr
 import { AboutDialog, aboutOpen } from "./src/ui/AboutDialog";
 import { debugEnabled } from "./src/debugLog";
 import { selectedText } from "./src/ui/selection";
+import { cachedQuery, clearForumQueryCache, queryClient, queryKeys } from "./src/query";
 
 // The forum's security questions, in the order its login form lists them. The value is the
 // `questionid` the form sends; "0" sends no question.
@@ -169,12 +171,14 @@ function App() {
   const confirmOpen = signal(false);
 
   function refreshProfile(name: string) {
-    loadProfile(name)
+    cachedQuery(queryKeys.profile(name), () => loadProfile(name))
       .then((p) => {
+        if (user() !== name) return;
         avatar.set(p.avatar ?? null);
         profile.set(p);
       })
       .catch(() => {
+        if (user() !== name) return;
         // No profile to show: the menu stops saying it is loading, and shows only Sign Out.
         avatar.set(null);
         profile.set({});
@@ -200,6 +204,7 @@ function App() {
     try {
       const ok = await login(name(), pass(), question(), answer());
       if (ok) {
+        clearForumQueryCache();
         // The answer is saved with the password, so a restore after the cookies expire can answer the question.
         saveVault({
           ...loadVault(),
@@ -227,6 +232,7 @@ function App() {
       // The local session ends either way; the server's answer is not needed.
     }
     clearCredentials();
+    clearForumQueryCache();
     avatar.set(null);
     profile.set(null);
     menuOpen.set(false);
@@ -253,6 +259,7 @@ function App() {
     restoreSession(saved)
       .then((state) => {
         if (state === "signed-in") {
+          clearForumQueryCache();
           // The same completion as a sign-in: the profile shows and the sign-in dialog closes.
           showProfile(currentUser() ?? saved?.name ?? "");
           dialogOpen.set(false);
@@ -530,6 +537,7 @@ function App() {
   // The whole main interface is one selectable view, so every text in it can be selected,
   // including text inside rows and buttons that take presses.
   return (
+    <QueryClientProvider client={queryClient}>
     <View
       selectable={true}
       onSelectionChange={({ text }) => selectedText.set(text)}
@@ -554,6 +562,7 @@ function App() {
       <Toaster />
 
     </View>
+    </QueryClientProvider>
   );
 }
 
