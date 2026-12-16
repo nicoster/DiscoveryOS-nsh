@@ -19,6 +19,8 @@ export const queryKeys = {
   channels: (account: string) => ["forum", account, "channels"] as const,
   list: (account: string, list: string, page: number) => ["forum", account, "list", list, page] as const,
   profile: (account: string) => ["forum", account, "profile"] as const,
+  avatarUser: (name: string) => ["forum", "avatar", "user", name] as const,
+  avatarPicture: (url: string) => ["forum", "avatar", "picture", url] as const,
 };
 
 export function cachedQuery<T>(queryKey: QueryKey, queryFn: () => Promise<T>, staleTime?: number): Promise<T> {

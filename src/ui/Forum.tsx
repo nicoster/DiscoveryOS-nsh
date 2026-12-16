@@ -202,9 +202,8 @@ export function Forum(props: { footer?: (compact: boolean) => JSX.Element; user:
   const posts = signal<Post[]>([]);
   const page = signal(1);
   const more = signal(false);
-  // Author avatars for the thread rows, looked up once per author.
+  // Avatar images currently visible in thread rows. QueryClient owns request caching and deduplication.
   const avatars = signal<Record<string, string>>({});
-  const asked = new Set<string>();
   const listCache = new Map<string, { items: Post[]; more: boolean }>();
   // Title search: the term whose results the threads column shows (null while browsing a
   // channel or favorites), whether the search field is open, and what it holds.
@@ -304,8 +303,7 @@ export function Forum(props: { footer?: (compact: boolean) => JSX.Element; user:
   function loadAvatars(list: Post[]) {
     for (const p of list) {
       const name = avatarName(p);
-      if (!name || asked.has(name)) continue;
-      asked.add(name);
+      if (!name) continue;
       userAvatar(name)
         .then((url) => (url ? avatarPicture(url) : undefined))
         .then((picture) => {
